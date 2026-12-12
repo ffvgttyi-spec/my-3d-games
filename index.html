@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Пять полос — 3D гонка</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:Arial,sans-serif;color:#fff}
+canvas{display:block}
+#hud{position:fixed;top:12px;left:12px;z-index:2;background:#07111dcc;padding:10px 14px;border-radius:12px;line-height:1.55;font-weight:bold;text-shadow:0 1px 3px #000}
+#hint{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:2;background:#07111dcc;border-radius:12px;padding:9px 13px;font-size:13px;white-space:nowrap}
+#overlay{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#06101bd9;padding:20px}
+#panel{max-width:380px;text-align:center;background:#17283a;padding:25px;border:1px solid #49627b;border-radius:20px;box-shadow:0 18px 60px #0008}
+h1{margin:0 0 10px;font-size:28px}p{color:#d6e1ec;line-height:1.5}
+button{border:0;border-radius:12px;background:#39d98a;color:#062316;font-weight:bold;font-size:18px;padding:13px 25px}
+#mobile{position:fixed;bottom:58px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;z-index:3;pointer-events:none}
+#mobile button{pointer-events:auto;background:#ffffffc9;color:#14202b;font-size:25px;padding:9px 23px}
+@media(min-width:850px){#mobile{display:none}}
+</style>
+</head>
+<body>
+<div id="hud">🏁 Очки: <span id="score">0</span><br>🚗 Скорость: <span id="speed">0</span> км/ч</div>
+<div id="hint">← → / A D — перестраиваться · Обгоняй машины · Не врезайся!</div>
+<div id="mobile"><button id="left">←</button><button id="right">→</button></div>
+<div id="overlay"><div id="panel"><h1>Пять полос: 3D гонка</h1><p>Мчись по прямой трассе с пятью полосами, обгоняй другие машины и не задень соперников или бетонные бордюры. Любое столкновение — проигрыш!</p><button id="start">Начать гонку</button></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js"></script>
+<script>
+(()=>{
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x87c9ed);scene.fog=new THREE.Fog(0x87c9ed,35,115);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,180);camera.position.set(0,8,13);camera.lookAt(0,0,-13);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x617c91,2));
+const sun=new THREE.DirectionalLight(0xffffff,2.1);sun.position.set(-7,15,8);sun.castShadow=true;scene.add(sun);
+const material=(c,r=.65)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const roadMat=material(0x343a42),white=material(0xf4f5f6),curbRed=material(0xe94c4c),curbWhite=material(0xf1f1ec);
+const road=new THREE.Mesh(new THREE.PlaneGeometry(13,180),roadMat);road.rotation.x=-Math.PI/2;road.position.set(0,-.12,-45);road.receiveShadow=true;scene.add(road);
+// бордюры по краям
+for(const x of [-6.65,6.65]){
+ const rail=new THREE.Mesh(new THREE.BoxGeometry(.55,.38,180),curbWhite);rail.position.set(x,-.02,-45);rail.receiveShadow=true;scene.add(rail);
+ for(let z=42;z>-135;z-=3){const block=new THREE.Mesh(new THREE.BoxGeometry(.57,.4,1.5),Math.floor(z/3)%2?curbRed:curbWhite);block.position.set(x,-.01,z-45);scene.add(block)}
+}
+// 5 полос = 4 разделительные линии
+for(let i=1;i<5;i++){const x=-6.5+i*2.6;for(let z=35;z>-130;z-=8){const d=new THREE.Mesh(new THREE.BoxGeometry(.075,.018,4),white);d.position.set(x,-.105,z-45);scene.add(d)}}
+// земля и простые деревья вдали
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(240,240),material(0x4b9b57));ground.rotation.x=-Math.PI/2;ground.position.set(0,-.35,-45);scene.add(ground);
+function car(color){
+ const g=new THREE.Group(),body=new THREE.Mesh(new THREE.BoxGeometry(1.45,.55,2.65),material(color,.32));body.position.y=.55;body.castShadow=true;g.add(body);
+ const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.05,.62,1.25),material(0x9ed8ef,.25));cabin.position.set(0,1.08,-.12);cabin.castShadow=true;g.add(cabin);
+ const bumper=new THREE.Mesh(new THREE.BoxGeometry(1.48,.2,.18),material(0x222831));bumper.position.set(0,.35,1.34);g.add(bumper);
+ const wheelMat=material(0x15191e);for(const x of [-.78,.78])for(const z of [-.85,.85]){const w=new THREE.Mesh(new THREE.CylinderGeometry(.24,.24,.16,12),wheelMat);w.rotation.z=Math.PI/2;w.position.set(x,.28,z);g.add(w)}
+ return g;
+}
+const player=car(0x147de0);player.position.set(0,0,5);scene.add(player);
+const laneX=i=>(i-2)*2.6;let lane=2,traffic=[],score=0,speed=125,running=false,spawnClock=0,roadOffset=0,last=0;
+const scoreEl=document.getElementById('score'),speedEl=document.getElementById('speed'),overlay=document.getElementById('overlay'),panel=document.getElementById('panel');
+function spawnTraffic(){let l=Math.floor(Math.random()*5);let colors=[0xffb52e,0xe74c3c,0x9b70e8,0xeeeeee,0x24b58a];let npc=car(colors[Math.floor(Math.random()*colors.length)]);npc.position.set(laneX(l),0,-95);npc.userData.lane=l;npc.userData.v=.45+Math.random()*.25;scene.add(npc);traffic.push(npc)}
+function move(d){if(!running)return;lane=Math.max(0,Math.min(4,lane+d))}
+function finish(){running=false;overlay.style.display='flex';panel.innerHTML=`<h1>💥 Авария!</h1><p>Ты столкнулся с машиной или бордюром.<br>Очки за обгоны: <b>${score}</b></p><button id="start">Попробовать снова</button>`;document.getElementById('start').onclick=start}
+function start(){traffic.forEach(c=>scene.remove(c));traffic=[];lane=2;player.position.x=laneX(lane);score=0;speed=125;spawnClock=0;roadOffset=0;scoreEl.textContent='0';speedEl.textContent='125';overlay.style.display='none';running=true;last=performance.now()}
+document.getElementById('start').onclick=start;document.getElementById('left').onclick=()=>move(-1);document.getElementById('right').onclick=()=>move(1);
+addEventListener('keydown',e=>{if(['ArrowLeft','a','A'].includes(e.key))move(-1);if(['ArrowRight','d','D'].includes(e.key))move(1)});
+function animate(t){requestAnimationFrame(animate);let dt=Math.min((t-last)/16.67,2);last=t;
+ if(running){
+  player.position.x+=(laneX(lane)-player.position.x)*Math.min(.28*dt,1);
+  // крайние полосы близко к бордюру: касание края считается аварией
+  if(player.position.x < -5.75 || player.position.x > 5.75){finish()}
+  spawnClock+=dt;if(spawnClock>Math.max(28,66-speed*.18)){spawnClock=0;spawnTraffic()}
+  speed=Math.min(260,speed+.018*dt);speedEl.textContent=Math.round(speed);
+  roadOffset+=dt*(.45+speed/220);
+  scene.children.forEach(o=>{if(o.userData.roadMark){o.position.z+=dt*(.45+speed/220);if(o.position.z>14)o.position.z-=160}});
+  for(let i=traffic.length-1;i>=0;i--){let c=traffic[i];c.position.z+=dt*(.65+speed/260-c.userData.v*.35);
+   if(Math.abs(c.position.z-player.position.z)<2.05&&Math.abs(c.position.x-player.position.x)<1.35){finish();break}
+   if(c.position.z>13){scene.remove(c);traffic.splice(i,1);score+=1;scoreEl.textContent=score}
+  }
+ }
+ renderer.render(scene,camera)}
+// animated dashed lane marks: create on top of fixed lines to enhance motion
+for(let i=1;i<5;i++)for(let z=25;z>-130;z-=8){let m=new THREE.Mesh(new THREE.BoxGeometry(.075,.02,3.8),white);m.position.set(-6.5+i*2.6,-.095,z);m.userData.roadMark=true;scene.add(m)}
+requestAnimationFrame(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+})();
+</script>
+</body></html>
